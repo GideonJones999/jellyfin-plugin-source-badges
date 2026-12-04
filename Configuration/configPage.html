@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Source Badges</title>
+</head>
+<body>
+<div id="SourceBadgesConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
+     data-require="emby-input,emby-button,emby-checkbox,emby-select,emby-textarea">
+    <div data-role="content">
+        <div class="content-primary">
+            <form id="SourceBadgesConfigForm">
+                <div class="verticalSection">
+                    <h2 class="sectionTitle">Source Badges</h2>
+                    <p class="fieldDescription">Draws a quarter-circle badge in a corner of the poster for items that match a rule. Images are badged as the server sends them, so the badge shows in every app (web, phone, TV). Your image files are never changed.</p>
+                </div>
+
+                <div class="verticalSection">
+                    <h3 class="sectionTitle">Logos</h3>
+                    <div class="fieldDescription">Upload a logo here, then use its name as the third part of a rule. A white logo on a transparent background (PNG) looks best.</div>
+                    <div style="display:flex; gap:1em; align-items:flex-end; flex-wrap:wrap; margin:1em 0;">
+                        <div class="inputContainer" style="margin:0; flex:1; min-width:14em;">
+                            <label class="inputLabel inputLabelUnfocused" for="LogoFile">Image file</label>
+                            <input is="emby-input" type="file" id="LogoFile" accept="image/png,image/jpeg,image/webp" />
+                        </div>
+                        <div class="inputContainer" style="margin:0; flex:1; min-width:12em;">
+                            <label class="inputLabel inputLabelUnfocused" for="LogoName">Name</label>
+                            <input is="emby-input" type="text" id="LogoName" placeholder="moviesanywhere" />
+                        </div>
+                        <button is="emby-button" type="button" id="UploadLogo" class="raised emby-button"><span>Upload</span></button>
+                    </div>
+                    <div id="LogoStatus" class="fieldDescription"></div>
+                    <div id="LogoList" style="display:flex; gap:1em; flex-wrap:wrap; margin-top:1em;"></div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="textareaLabel" for="Rules">Rules (one per line)</label>
+                    <textarea is="emby-textarea" id="Rules" rows="6" style="font-family: monospace;"></textarea>
+                    <div class="fieldDescription">
+                        Format: <code>match | color | logo</code>. The first rule that matches an item wins.<br />
+                        <b>match</b>: <code>tag:MoviesAnywhere</code> (item has that tag) or <code>path:/MoviesAnywhere/</code> (text appears in the item's file path; <code>path:.strm</code> matches every .strm item).<br />
+                        <b>color</b>: <code>#5B2BE0</code>, or two colors for a gradient from the corner outward: <code>#5B2BE0,#2C8CF5</code>.<br />
+                        <b>logo</b> (optional): the name of a logo uploaded above, e.g. <code>moviesanywhere</code>, or a full path to a PNG on the server.<br />
+                        Lines starting with <code>//</code> are ignored.
+                    </div>
+                    <div id="RulesErrors" class="fieldDescription" style="color: #ff6b6b;"></div>
+                </div>
+
+                <div class="selectContainer">
+                    <label class="selectLabel" for="Position">Corner</label>
+                    <select is="emby-select" id="Position" class="emby-select-withcolor emby-select">
+                        <option value="TopLeft">Top left</option>
+                        <option value="TopRight">Top right</option>
+                        <option value="BottomLeft">Bottom left</option>
+                        <option value="BottomRight">Bottom right</option>
+                    </select>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="BadgeSize">Badge size</label>
+                    <input is="emby-input" type="number" id="BadgeSize" step="0.01" min="0.05" max="0.9" />
+                    <div class="fieldDescription">Radius as a fraction of the poster's width. 0.18 is the default; 0.30 is large.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="RimOpacity">Edge shadow</label>
+                    <input is="emby-input" type="number" id="RimOpacity" step="0.05" min="0" max="1" />
+                    <div class="fieldDescription">A soft dark edge that helps the badge stand out on bright posters. 0 turns it off.</div>
+                </div>
+
+                <div class="verticalSection">
+                    <h3 class="checkboxListLabel">Image types</h3>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="ProcessPrimary" />
+                            <span>Primary (poster)</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="ProcessThumb" />
+                            <span>Thumbnail (landscape cards)</span>
+                        </label>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input is="emby-checkbox" type="checkbox" id="ProcessBackdrop" />
+                            <span>Backdrop</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="CacheExpirationHours">Cache expiration (hours)</label>
+                    <input is="emby-input" type="number" id="CacheExpirationHours" step="1" min="0" max="8760" />
+                    <div class="fieldDescription">0 keeps badged images until the poster, rule or logo changes.</div>
+                </div>
+
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '194b0b2a-78a0-42fd-961a-b163792dce4d';
+            var page = document.querySelector('#SourceBadgesConfigPage');
+
+            function logoUrl(name) { return ApiClient.getUrl('SourceBadges/Logos/' + encodeURIComponent(name)); }
+            function authHeaders() { return { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }; }
+            function setLogoStatus(text, isError) {
+                var el = page.querySelector('#LogoStatus');
+                el.textContent = text || '';
+                el.style.color = isError ? '#ff6b6b' : '';
+            }
+
+            function loadLogos() {
+                return fetch(ApiClient.getUrl('SourceBadges/Logos'), { headers: authHeaders() })
+                    .then(function (r) { return r.ok ? r.json() : []; })
+                    .then(function (names) {
+                        var list = page.querySelector('#LogoList');
+                        list.innerHTML = '';
+                        if (!names.length) {
+                            var none = document.createElement('div');
+                            none.className = 'fieldDescription';
+                            none.textContent = 'No logos uploaded yet.';
+                            list.appendChild(none);
+                        }
+                        names.forEach(function (name) {
+                            var card = document.createElement('div');
+                            card.style.cssText = 'display:flex; flex-direction:column; align-items:center; gap:.4em; padding:.8em; border-radius:.5em; background:rgba(255,255,255,.06); min-width:8em;';
+                            var swatch = document.createElement('div');
+                            swatch.style.cssText = 'width:72px; height:72px; border-radius:.4em; background:linear-gradient(135deg,#9622D2,#37BCF8); display:flex; align-items:center; justify-content:center;';
+                            var img = document.createElement('img');
+                            img.src = logoUrl(name) + '?v=' + Date.now();
+                            img.alt = name;
+                            img.style.cssText = 'max-width:56px; max-height:56px;';
+                            swatch.appendChild(img);
+                            var label = document.createElement('code');
+                            label.textContent = name;
+                            var del = document.createElement('button');
+                            del.type = 'button';
+                            del.className = 'emby-button';
+                            del.textContent = 'Delete';
+                            del.style.cssText = 'font-size:.85em; padding:.2em .8em;';
+                            del.addEventListener('click', function () {
+                                fetch(logoUrl(name), { method: 'DELETE', headers: authHeaders() }).then(loadLogos);
+                            });
+                            card.appendChild(swatch); card.appendChild(label); card.appendChild(del);
+                            list.appendChild(card);
+                        });
+                    });
+            }
+
+            page.querySelector('#LogoFile').addEventListener('change', function (e) {
+                var file = e.target.files[0];
+                var nameInput = page.querySelector('#LogoName');
+                if (file && !nameInput.value) {
+                    nameInput.value = file.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+                }
+            });
+
+            page.querySelector('#UploadLogo').addEventListener('click', function () {
+                var file = page.querySelector('#LogoFile').files[0];
+                var name = page.querySelector('#LogoName').value.trim();
+                if (!file) { setLogoStatus('Choose an image file first.', true); return; }
+                if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) { setLogoStatus('Name can only use letters, numbers, - and _.', true); return; }
+                setLogoStatus('Uploading...');
+                var headers = authHeaders();
+                headers['Content-Type'] = file.type || 'application/octet-stream';
+                fetch(logoUrl(name), { method: 'POST', headers: headers, body: file })
+                    .then(function (r) {
+                        if (!r.ok) { return r.text().then(function (t) { throw new Error(t || ('Upload failed (' + r.status + ')')); }); }
+                        setLogoStatus('Uploaded. Use "' + name + '" as the logo in a rule.');
+                        page.querySelector('#LogoFile').value = '';
+                        page.querySelector('#LogoName').value = '';
+                        return loadLogos();
+                    })
+                    .catch(function (err) { setLogoStatus(err.message, true); });
+            });
+
+            function checkRules(text) {
+                var errors = [];
+                text.split('\n').forEach(function (raw) {
+                    var line = raw.trim();
+                    if (!line || line.indexOf('//') === 0) { return; }
+                    var parts = line.split('|').map(function (p) { return p.trim(); });
+                    if (parts.length < 2) { errors.push('Needs at least "match | color": ' + line); return; }
+                    if (!/^(tag|path):.+/i.test(parts[0])) { errors.push('Match must start with tag: or path: — ' + line); return; }
+                    var colors = parts[1].split(',').map(function (c) { return c.trim(); }).filter(Boolean);
+                    var bad = colors.length === 0 || colors.some(function (c) { return !/^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c); });
+                    if (bad) { errors.push('Can\'t read color "' + parts[1] + '": ' + line); }
+                });
+                return errors;
+            }
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#Rules').value = config.Rules || '';
+                    page.querySelector('#Position').value = config.Position || 'TopLeft';
+                    page.querySelector('#BadgeSize').value = config.BadgeSize;
+                    page.querySelector('#RimOpacity').value = config.RimOpacity;
+                    page.querySelector('#ProcessPrimary').checked = config.ProcessPrimary;
+                    page.querySelector('#ProcessThumb').checked = config.ProcessThumb;
+                    page.querySelector('#ProcessBackdrop').checked = config.ProcessBackdrop;
+                    page.querySelector('#CacheExpirationHours').value = config.CacheExpirationHours;
+                    page.querySelector('#RulesErrors').textContent = '';
+                    setLogoStatus('');
+                    loadLogos();
+                }).finally(function () {
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            page.querySelector('#SourceBadgesConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                var rulesText = page.querySelector('#Rules').value;
+                var errors = checkRules(rulesText);
+                page.querySelector('#RulesErrors').innerHTML = errors.map(function (m) {
+                    var d = document.createElement('div'); d.textContent = m; return d.outerHTML;
+                }).join('');
+                if (errors.length) { return false; }
+
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.Rules = rulesText;
+                    config.Position = page.querySelector('#Position').value;
+                    config.BadgeSize = parseFloat(page.querySelector('#BadgeSize').value) || 0.18;
+                    config.RimOpacity = parseFloat(page.querySelector('#RimOpacity').value);
+                    if (isNaN(config.RimOpacity)) { config.RimOpacity = 0.35; }
+                    config.ProcessPrimary = page.querySelector('#ProcessPrimary').checked;
+                    config.ProcessThumb = page.querySelector('#ProcessThumb').checked;
+                    config.ProcessBackdrop = page.querySelector('#ProcessBackdrop').checked;
+                    config.CacheExpirationHours = parseInt(page.querySelector('#CacheExpirationHours').value, 10) || 0;
+                    return ApiClient.updatePluginConfiguration(pluginId, config);
+                }).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>
