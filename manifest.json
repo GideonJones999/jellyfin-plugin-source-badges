@@ -1,1 +1,20 @@
-[]
+[
+    {
+        "guid": "194b0b2a-78a0-42fd-961a-b163792dce4d",
+        "versions": [
+            {
+                "version": "1.1.0.0",
+                "changelog": "Add release workflow",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/GideonJones999/jellyfin-plugin-source-badges/releases/download/v1.1.0.0/source-badges_1.1.0.0.zip",
+                "checksum": "70cb934cc1091934945edceabd2a127a",
+                "timestamp": "2026-12-04T19:16:45Z"
+            }
+        ],
+        "name": "Source Badges",
+        "description": "Draws a quarter-circle badge in a corner of the poster for items that match a tag or path rule, e.g. to show where a movie is streamed from. The badge is added as images are served, so it shows in every Jellyfin app, and original images are never modified.",
+        "overview": "Corner badges on posters showing where a movie is streamed from",
+        "owner": "GideonJones999",
+        "category": "General"
+    }
+]
