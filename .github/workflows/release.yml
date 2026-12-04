@@ -1,0 +1,137 @@
+name: Release
+
+# Builds and publishes a release whenever the <Version> in the .csproj is one that hasn't been released yet,
+# then adds it to manifest.json so Jellyfin servers using this repository see the update.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(grep -oP '(?<=<Version>)[^<]+' Jellyfin.Plugin.SourceBadges.csproj)
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION is already released; nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Setup .NET
+        if: steps.version.outputs.exists == 'false'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        if: steps.version.outputs.exists == 'false'
+        run: dotnet build -c Release -p:JellyfinTarget=12 -o build
+
+      - name: Package
+        if: steps.version.outputs.exists == 'false'
+        id: package
+        run: |
+          VERSION=${{ steps.version.outputs.value }}
+          mkdir -p artifacts/pkg
+          cp build/Jellyfin.Plugin.SourceBadges.dll artifacts/pkg/
+          cat > artifacts/pkg/meta.json <<EOF
+          {
+            "category": "General",
+            "changelog": "See https://github.com/${{ github.repository }}/releases",
+            "description": "Draws a corner badge on posters for items that match a tag or path rule. Original images are never modified.",
+            "guid": "194b0b2a-78a0-42fd-961a-b163792dce4d",
+            "name": "Source Badges",
+            "overview": "Corner badges on posters showing where a movie is streamed from",
+            "owner": "${{ github.repository_owner }}",
+            "targetAbi": "12.0.0.0",
+            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "version": "$VERSION",
+            "status": "Active",
+            "autoUpdate": true,
+            "assemblies": ["Jellyfin.Plugin.SourceBadges.dll"]
+          }
+          EOF
+          ZIP="source-badges_$VERSION.zip"
+          (cd artifacts/pkg && zip -q "../$ZIP" *)
+          echo "zip=artifacts/$ZIP" >> "$GITHUB_OUTPUT"
+          echo "md5=$(md5sum "artifacts/$ZIP" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          gh release create "v${{ steps.version.outputs.value }}" "${{ steps.package.outputs.zip }}" \
+            --title "v${{ steps.version.outputs.value }}" \
+            --notes "$(git log -1 --pretty=%B)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Update manifest.json
+        if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          MD5: ${{ steps.package.outputs.md5 }}
+          ZIP: ${{ steps.package.outputs.zip }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, datetime
+          path = "manifest.json"
+          try:
+              manifest = json.load(open(path))
+          except Exception:
+              manifest = []
+          guid = "194b0b2a-78a0-42fd-961a-b163792dce4d"
+          entry = next((p for p in manifest if p.get("guid") == guid), None)
+          if entry is None:
+              entry = {"guid": guid, "versions": []}
+              manifest.append(entry)
+          entry.update({
+              "name": "Source Badges",
+              "description": "Draws a quarter-circle badge in a corner of the poster for items that match a tag or path rule, e.g. to show where a movie is streamed from. The badge is added as images are served, so it shows in every Jellyfin app, and original images are never modified.",
+              "overview": "Corner badges on posters showing where a movie is streamed from",
+              "owner": os.environ["OWNER"],
+              "category": "General",
+          })
+          version = os.environ["VERSION"]
+          changelog = subprocess.run(["git", "log", "-1", "--pretty=%s"], capture_output=True, text=True).stdout.strip()
+          entry["versions"] = [v for v in entry["versions"] if v.get("version") != version]
+          entry["versions"].insert(0, {
+              "version": version,
+              "changelog": changelog,
+              "targetAbi": "12.0.0.0",
+              "sourceUrl": f"https://github.com/{os.environ['REPO']}/releases/download/v{version}/{os.path.basename(os.environ['ZIP'])}",
+              "checksum": os.environ["MD5"],
+              "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          })
+          json.dump(manifest, open(path, "w"), indent=4)
+          open(path, "a").write("\n")
+          PY
+
+      - name: Commit manifest
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "Add v${{ steps.version.outputs.value }} to manifest"
+          git push origin HEAD:main
